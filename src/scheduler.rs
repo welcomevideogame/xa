@@ -9,11 +9,13 @@ use crate::placeholder;
 
 pub struct Job {
     pub index: usize,   // 1-based
+    pub item: Vec<u8>,  // raw item bytes, for failure reporting
     pub argv: Vec<OsString>,
 }
 
 pub struct JobOutcome {
     pub index: usize,
+    pub item: Vec<u8>,
     pub success: bool,
     pub stdout: Vec<u8>,
     pub stderr: Vec<u8>,
@@ -21,14 +23,14 @@ pub struct JobOutcome {
 
 /// Run `items` using a pool of `num_workers` threads.
 ///
-/// Returns true if all jobs succeeded.
+/// Returns a list of items (raw bytes) whose commands failed.
 pub fn run_parallel(
     items: &[Vec<u8>],
     command: &[String],
     num_workers: usize,
     keep_order: bool,
     interrupted: Arc<AtomicBool>,
-) -> bool {
+) -> Vec<Vec<u8>> {
     let capture = keep_order;
 
     // Channel: dispatcher → workers
@@ -54,6 +56,7 @@ pub fn run_parallel(
                         let outcome = run(&job.argv, capture);
                         result_tx.send(JobOutcome {
                             index: job.index,
+                            item: job.item,
                             success: outcome.success,
                             stdout: outcome.stdout,
                             stderr: outcome.stderr,
@@ -75,7 +78,7 @@ pub fn run_parallel(
         let index = i + 1;
         let slot = i % num_workers;
         let argv = placeholder::expand(command, item, index, slot);
-        tx.send(Job { index, argv }).ok();
+        tx.send(Job { index, item: item.clone(), argv }).ok();
     }
     drop(tx); // signal workers that no more jobs are coming
 
@@ -88,40 +91,38 @@ pub fn run_parallel(
 }
 
 /// Collect results in any order, flushing output immediately.
-/// Returns true if all jobs succeeded.
+/// Returns list of failed item bytes.
 fn collect_unordered(
     result_rx: std::sync::mpsc::Receiver<JobOutcome>,
-) -> bool {
-    let mut all_ok = true;
+) -> Vec<Vec<u8>> {
+    let mut failures = Vec::new();
     for outcome in result_rx {
         if !outcome.success {
-            all_ok = false;
+            failures.push(outcome.item);
         }
     }
-    all_ok
+    failures
 }
 
 /// Collect results and flush stdout/stderr in input order.
-/// Returns true if all jobs succeeded.
+/// Returns list of failed item bytes.
 fn collect_ordered(
     result_rx: std::sync::mpsc::Receiver<JobOutcome>,
     total: usize,
-) -> bool {
-    // Buffer results that arrive out of order.
+) -> Vec<Vec<u8>> {
     let mut pending: Vec<Option<JobOutcome>> = (0..total).map(|_| None).collect();
-    let mut next_to_print = 1usize; // 1-based index of the next job to flush
-    let mut all_ok = true;
+    let mut next_to_print = 1usize;
+    let mut failures = Vec::new();
     let stdout = std::io::stdout();
     let stderr = std::io::stderr();
 
     for outcome in result_rx {
         if !outcome.success {
-            all_ok = false;
+            failures.push(outcome.item.clone());
         }
         let idx = outcome.index;
         pending[idx - 1] = Some(outcome);
 
-        // Flush any contiguous run of completed jobs starting at next_to_print.
         while next_to_print <= total {
             match pending[next_to_print - 1].take() {
                 Some(o) => {
@@ -138,5 +139,5 @@ fn collect_ordered(
         }
     }
 
-    all_ok
+    failures
 }
