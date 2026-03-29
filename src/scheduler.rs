@@ -6,6 +6,7 @@ use std::thread;
 
 use crate::executor::run;
 use crate::placeholder;
+use crate::progress::Progress;
 
 pub struct Job {
     pub index: usize,   // 1-based
@@ -30,6 +31,7 @@ pub fn run_parallel(
     num_workers: usize,
     keep_order: bool,
     interrupted: Arc<AtomicBool>,
+    progress: Option<Progress>,
 ) -> Vec<Vec<u8>> {
     let capture = keep_order;
 
@@ -45,6 +47,7 @@ pub fn run_parallel(
     for _ in 0..num_workers {
         let rx = Arc::clone(&rx);
         let result_tx = result_tx.clone();
+        let progress = progress.clone();
         handles.push(thread::spawn(move || {
             loop {
                 let job = {
@@ -54,6 +57,9 @@ pub fn run_parallel(
                 match job {
                     Ok(job) => {
                         let outcome = run(&job.argv, capture);
+                        if let Some(ref p) = progress {
+                            p.finish_job(outcome.success);
+                        }
                         result_tx.send(JobOutcome {
                             index: job.index,
                             item: job.item,

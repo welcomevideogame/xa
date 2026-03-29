@@ -3,6 +3,7 @@ mod confirm;
 mod executor;
 mod input;
 mod placeholder;
+mod progress;
 mod scheduler;
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -94,11 +95,17 @@ fn main() {
         .expect("xa: failed to install SIGINT handler");
     }
 
+    let prog = cli.progress.then(|| progress::Progress::new(items.len(), num_workers));
+
     let failures: Vec<Vec<u8>> = if num_workers <= 1 {
-        run_sequential(&items, &command, &cli, &interrupted)
+        run_sequential(&items, &command, &cli, &interrupted, prog.clone())
     } else {
-        scheduler::run_parallel(&items, &command, num_workers, cli.keep_order, Arc::clone(&interrupted))
+        scheduler::run_parallel(&items, &command, num_workers, cli.keep_order, Arc::clone(&interrupted), prog.clone())
     };
+
+    if let Some(p) = prog {
+        p.finish();
+    }
 
     if interrupted.load(Ordering::Relaxed) {
         print_failure_summary(&failures);
@@ -116,6 +123,7 @@ fn run_sequential(
     command: &[String],
     cli: &Cli,
     interrupted: &Arc<AtomicBool>,
+    prog: Option<progress::Progress>,
 ) -> Vec<Vec<u8>> {
     let mut failures = Vec::new();
     let mut confirm_all = false; // set when user answered 'a'
@@ -160,6 +168,10 @@ fn run_sequential(
                 if line.is_empty() { continue; }
                 println!("{prefix}{}", String::from_utf8_lossy(line));
             }
+        }
+
+        if let Some(ref p) = prog {
+            p.finish_job(result.success);
         }
 
         if !result.success {
