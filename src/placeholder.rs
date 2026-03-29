@@ -1,0 +1,203 @@
+use std::ffi::OsString;
+use std::os::unix::ffi::OsStringExt;
+
+/// Expand all placeholder tokens in `argv` using `item` (raw bytes).
+///
+/// Placeholders:
+///   {}    — the item as-is
+///   {/}   — basename only
+///   {.}   — full path with extension stripped
+///   {/.}  — basename with extension stripped
+///
+/// If none of the argv entries contain a placeholder, the item is appended
+/// as a trailing argument (xargs default behavior).
+pub fn expand(argv: &[String], item: &[u8]) -> Vec<OsString> {
+    let has_placeholder = argv.iter().any(|a| contains_placeholder(a));
+
+    let mut result: Vec<OsString> = argv
+        .iter()
+        .map(|arg| expand_arg(arg, item))
+        .collect();
+
+    if !has_placeholder {
+        result.push(OsString::from_vec(item.to_vec()));
+    }
+
+    result
+}
+
+fn contains_placeholder(s: &str) -> bool {
+    s.contains("{}") || s.contains("{/}") || s.contains("{.}") || s.contains("{/.}")
+}
+
+fn expand_arg(arg: &str, item: &[u8]) -> OsString {
+    // Work with the arg as a string, replacing placeholder tokens.
+    // For the expansions that need path manipulation we derive from item bytes.
+    // Because the result may embed raw bytes, we build an OsString piecewise.
+
+    // Fast path: no placeholder at all.
+    if !contains_placeholder(arg) {
+        return OsString::from(arg);
+    }
+
+    // Replace in priority order: longest tokens first to avoid partial matches.
+    // {/.} must be checked before {/} and {.}.
+    let mut s = arg.to_string();
+
+    if s.contains("{/.}") {
+        let replacement = basename_no_ext(item);
+        s = replace_bytes_placeholder(&s, "{/.}", &replacement);
+    }
+    if s.contains("{/}") {
+        let replacement = basename(item);
+        s = replace_bytes_placeholder(&s, "{/}", &replacement);
+    }
+    if s.contains("{.}") {
+        let replacement = no_ext(item);
+        s = replace_bytes_placeholder(&s, "{.}", &replacement);
+    }
+    if s.contains("{}") {
+        let replacement = item.to_vec();
+        s = replace_bytes_placeholder(&s, "{}", &replacement);
+    }
+
+    OsString::from(s)
+}
+
+/// Replace all occurrences of `token` (a plain ASCII string) in `s` with `bytes`.
+/// Returns a lossy UTF-8 string — correct for ASCII paths, approximate for non-UTF-8.
+/// The caller converts to OsString afterward.
+///
+/// For paths that are valid UTF-8 this is lossless. For non-UTF-8 paths the
+/// expanded argument will contain the UTF-8 replacement character, which is a
+/// known limitation of mixing string templates with raw-byte items.
+fn replace_bytes_placeholder(s: &str, token: &str, bytes: &[u8]) -> String {
+    // Try to interpret bytes as UTF-8; fall back to lossy conversion.
+    let replacement = String::from_utf8_lossy(bytes);
+    s.replace(token, &replacement)
+}
+
+/// Returns the basename of a byte-path (everything after the last '/').
+fn basename(item: &[u8]) -> Vec<u8> {
+    item.rsplit(|&b| b == b'/')
+        .next()
+        .unwrap_or(item)
+        .to_vec()
+}
+
+/// Returns the item with its extension stripped.
+/// Extension = last '.'-separated component of the basename, if any.
+/// If there is no extension (or the basename starts with '.'), returns item unchanged.
+fn no_ext(item: &[u8]) -> Vec<u8> {
+    // Find the last '/' to locate the basename within the full path.
+    let (dir, base) = match item.iter().rposition(|&b| b == b'/') {
+        Some(i) => (&item[..=i], &item[i + 1..]),
+        None => (&b""[..], item),
+    };
+
+    match strip_ext(base) {
+        Some(stem) => {
+            let mut result = dir.to_vec();
+            result.extend_from_slice(stem);
+            result
+        }
+        None => item.to_vec(),
+    }
+}
+
+/// Returns the basename with its extension stripped.
+fn basename_no_ext(item: &[u8]) -> Vec<u8> {
+    let base = basename(item);
+    strip_ext(&base).unwrap_or(&base).to_vec()
+}
+
+/// Strips the extension from a basename byte slice.
+/// Returns `None` if there is no strippable extension.
+fn strip_ext(base: &[u8]) -> Option<&[u8]> {
+    // A leading dot (hidden file) is not treated as an extension separator.
+    let start = if base.starts_with(b".") { 1 } else { 0 };
+    match base[start..].iter().rposition(|&b| b == b'.') {
+        Some(rel) => Some(&base[..start + rel]),
+        None => None,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Tests
+// ---------------------------------------------------------------------------
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn s(bytes: &[u8]) -> String {
+        String::from_utf8(bytes.to_vec()).unwrap()
+    }
+
+    #[test]
+    fn test_basename() {
+        assert_eq!(s(&basename(b"/home/user/photo.png")), "photo.png");
+        assert_eq!(s(&basename(b"photo.png")), "photo.png");
+        assert_eq!(s(&basename(b"/foo/bar/")), "");
+    }
+
+    #[test]
+    fn test_no_ext() {
+        assert_eq!(s(&no_ext(b"/home/user/photo.png")), "/home/user/photo");
+        assert_eq!(s(&no_ext(b"photo.png")), "photo");
+        assert_eq!(s(&no_ext(b"photo")), "photo");
+        assert_eq!(s(&no_ext(b".hidden")), ".hidden");
+        assert_eq!(s(&no_ext(b".hidden.txt")), ".hidden");
+    }
+
+    #[test]
+    fn test_basename_no_ext() {
+        assert_eq!(s(&basename_no_ext(b"/home/user/photo.png")), "photo");
+        assert_eq!(s(&basename_no_ext(b"photo.png")), "photo");
+        assert_eq!(s(&basename_no_ext(b".hidden")), ".hidden");
+    }
+
+    #[test]
+    fn no_placeholder_appends() {
+        let argv = vec!["rm".to_string(), "-f".to_string()];
+        let result = expand(&argv, b"/tmp/file.txt");
+        assert_eq!(result, vec![
+            OsString::from("rm"),
+            OsString::from("-f"),
+            OsString::from_vec(b"/tmp/file.txt".to_vec()),
+        ]);
+    }
+
+    #[test]
+    fn bare_placeholder() {
+        let argv = vec!["echo".to_string(), "{}".to_string()];
+        let result = expand(&argv, b"hello world");
+        assert_eq!(result, vec![OsString::from("echo"), OsString::from("hello world")]);
+    }
+
+    #[test]
+    fn slash_placeholder() {
+        let argv = vec!["echo".to_string(), "{/}".to_string()];
+        let result = expand(&argv, b"/home/user/photo.png");
+        assert_eq!(result, vec![OsString::from("echo"), OsString::from("photo.png")]);
+    }
+
+    #[test]
+    fn dot_placeholder() {
+        let argv = vec!["cwebp".to_string(), "{}".to_string(), "-o".to_string(), "{.}.webp".to_string()];
+        let result = expand(&argv, b"assets/hero.png");
+        assert_eq!(result, vec![
+            OsString::from("cwebp"),
+            OsString::from("assets/hero.png"),
+            OsString::from("-o"),
+            OsString::from("assets/hero.webp"),
+        ]);
+    }
+
+    #[test]
+    fn slashdot_placeholder() {
+        let argv = vec!["echo".to_string(), "{/.}".to_string()];
+        let result = expand(&argv, b"/home/user/photo.png");
+        assert_eq!(result, vec![OsString::from("echo"), OsString::from("photo")]);
+    }
+}
