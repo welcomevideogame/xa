@@ -6,7 +6,7 @@ use clap::Parser;
     version,
     about = "A modern, safe replacement for xargs",
     after_help = "COMMAND is executed once per input item by default.\n\
-                  Placeholders: {} {.} {/} {/.}\n\
+                  Placeholders: {} {.} {/} {/.} {#} {slot}\n\
                   If no placeholder is present, the item is appended as a trailing argument.\n\
                   If no COMMAND is given, defaults to: echo {}"
 )]
@@ -23,6 +23,15 @@ pub struct Cli {
     /// Delimiter character (single byte)
     #[arg(short = 'd', long = "delimiter", value_name = "CHAR", overrides_with_all = ["null", "line"])]
     pub delimiter: Option<char>,
+
+    // -- Parallelism --
+    /// Number of parallel workers (default: 1, 0 = number of CPUs)
+    #[arg(short = 'j', long = "jobs", value_name = "N", default_value = "1")]
+    pub jobs: usize,
+
+    /// Buffer output and print in input order (only meaningful with -j > 1)
+    #[arg(short = 'k', long = "keep-order")]
+    pub keep_order: bool,
 
     // -- Execution --
     /// Print commands without executing them
