@@ -4,19 +4,21 @@ use std::os::unix::ffi::OsStringExt;
 /// Expand all placeholder tokens in `argv` using `item` (raw bytes).
 ///
 /// Placeholders:
-///   {}    — the item as-is
-///   {/}   — basename only
-///   {.}   — full path with extension stripped
-///   {/.}  — basename with extension stripped
+///   {}      — the item as-is
+///   {/}     — basename only
+///   {.}     — full path with extension stripped
+///   {/.}    — basename with extension stripped
+///   {#}     — 1-based item index
+///   {slot}  — 0-based worker slot number
 ///
 /// If none of the argv entries contain a placeholder, the item is appended
 /// as a trailing argument (xargs default behavior).
-pub fn expand(argv: &[String], item: &[u8]) -> Vec<OsString> {
+pub fn expand(argv: &[String], item: &[u8], index: usize, slot: usize) -> Vec<OsString> {
     let has_placeholder = argv.iter().any(|a| contains_placeholder(a));
 
     let mut result: Vec<OsString> = argv
         .iter()
-        .map(|arg| expand_arg(arg, item))
+        .map(|arg| expand_arg(arg, item, index, slot))
         .collect();
 
     if !has_placeholder {
@@ -28,13 +30,10 @@ pub fn expand(argv: &[String], item: &[u8]) -> Vec<OsString> {
 
 fn contains_placeholder(s: &str) -> bool {
     s.contains("{}") || s.contains("{/}") || s.contains("{.}") || s.contains("{/.}")
+        || s.contains("{#}") || s.contains("{slot}")
 }
 
-fn expand_arg(arg: &str, item: &[u8]) -> OsString {
-    // Work with the arg as a string, replacing placeholder tokens.
-    // For the expansions that need path manipulation we derive from item bytes.
-    // Because the result may embed raw bytes, we build an OsString piecewise.
-
+fn expand_arg(arg: &str, item: &[u8], index: usize, slot: usize) -> OsString {
     // Fast path: no placeholder at all.
     if !contains_placeholder(arg) {
         return OsString::from(arg);
@@ -59,6 +58,12 @@ fn expand_arg(arg: &str, item: &[u8]) -> OsString {
     if s.contains("{}") {
         let replacement = item.to_vec();
         s = replace_bytes_placeholder(&s, "{}", &replacement);
+    }
+    if s.contains("{#}") {
+        s = s.replace("{#}", &index.to_string());
+    }
+    if s.contains("{slot}") {
+        s = s.replace("{slot}", &slot.to_string());
     }
 
     OsString::from(s)
@@ -160,7 +165,7 @@ mod tests {
     #[test]
     fn no_placeholder_appends() {
         let argv = vec!["rm".to_string(), "-f".to_string()];
-        let result = expand(&argv, b"/tmp/file.txt");
+        let result = expand(&argv, b"/tmp/file.txt", 1, 0);
         assert_eq!(result, vec![
             OsString::from("rm"),
             OsString::from("-f"),
@@ -171,21 +176,21 @@ mod tests {
     #[test]
     fn bare_placeholder() {
         let argv = vec!["echo".to_string(), "{}".to_string()];
-        let result = expand(&argv, b"hello world");
+        let result = expand(&argv, b"hello world", 1, 0);
         assert_eq!(result, vec![OsString::from("echo"), OsString::from("hello world")]);
     }
 
     #[test]
     fn slash_placeholder() {
         let argv = vec!["echo".to_string(), "{/}".to_string()];
-        let result = expand(&argv, b"/home/user/photo.png");
+        let result = expand(&argv, b"/home/user/photo.png", 1, 0);
         assert_eq!(result, vec![OsString::from("echo"), OsString::from("photo.png")]);
     }
 
     #[test]
     fn dot_placeholder() {
         let argv = vec!["cwebp".to_string(), "{}".to_string(), "-o".to_string(), "{.}.webp".to_string()];
-        let result = expand(&argv, b"assets/hero.png");
+        let result = expand(&argv, b"assets/hero.png", 1, 0);
         assert_eq!(result, vec![
             OsString::from("cwebp"),
             OsString::from("assets/hero.png"),
@@ -197,7 +202,21 @@ mod tests {
     #[test]
     fn slashdot_placeholder() {
         let argv = vec!["echo".to_string(), "{/.}".to_string()];
-        let result = expand(&argv, b"/home/user/photo.png");
+        let result = expand(&argv, b"/home/user/photo.png", 1, 0);
         assert_eq!(result, vec![OsString::from("echo"), OsString::from("photo")]);
+    }
+
+    #[test]
+    fn index_placeholder() {
+        let argv = vec!["echo".to_string(), "{#}".to_string()];
+        let result = expand(&argv, b"file.txt", 3, 0);
+        assert_eq!(result, vec![OsString::from("echo"), OsString::from("3")]);
+    }
+
+    #[test]
+    fn slot_placeholder() {
+        let argv = vec!["echo".to_string(), "{slot}".to_string()];
+        let result = expand(&argv, b"file.txt", 1, 2);
+        assert_eq!(result, vec![OsString::from("echo"), OsString::from("2")]);
     }
 }
