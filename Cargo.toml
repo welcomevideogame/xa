@@ -1,6 +1,6 @@
 [package]
 name = "xa"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 
 [[bin]]
@@ -10,3 +10,4 @@ path = "src/main.rs"
 [dependencies]
 clap = { version = "4", features = ["derive"] }
 ctrlc = "3"
+indicatif = "0.17"

@@ -38,6 +38,23 @@ pub struct Cli {
     #[arg(long = "dry-run")]
     pub dry_run: bool,
 
+    /// Print each command before executing it
+    #[arg(long = "verbose", short = 'v')]
+    pub verbose: bool,
+
+    /// Prompt before each command: y=yes, n=no, a=all, q=quit (forces -j1)
+    #[arg(long = "confirm")]
+    pub confirm: bool,
+
+    // -- Output --
+    /// Prefix each output line with the source item
+    #[arg(long = "tag")]
+    pub tag: bool,
+
+    /// Show progress bar on stderr
+    #[arg(short = 'p', long = "progress")]
+    pub progress: bool,
+
     /// Command and arguments (use -- to separate from xa flags)
     #[arg(last = true, value_name = "COMMAND")]
     pub command: Vec<String>,
