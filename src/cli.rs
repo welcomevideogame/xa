@@ -46,6 +46,19 @@ pub struct Cli {
     #[arg(long = "confirm")]
     pub confirm: bool,
 
+    // -- Resilience --
+    /// Retry failed commands up to N times with exponential backoff (forces -j1)
+    #[arg(long = "retry", value_name = "N", default_value = "0")]
+    pub retry: u32,
+
+    /// Stop processing after the first failure
+    #[arg(long = "halt-on-error", visible_alias = "fail-fast")]
+    pub halt_on_error: bool,
+
+    /// Limit execution to at most N commands per second
+    #[arg(long = "rate", value_name = "N")]
+    pub rate: Option<f64>,
+
     // -- Output --
     /// Prefix each output line with the source item
     #[arg(long = "tag")]
@@ -54,6 +67,10 @@ pub struct Cli {
     /// Show progress bar on stderr
     #[arg(short = 'p', long = "progress")]
     pub progress: bool,
+
+    /// Emit one JSON line per completed command to stderr
+    #[arg(long = "json-log")]
+    pub json_log: bool,
 
     /// Command and arguments (use -- to separate from xa flags)
     #[arg(last = true, value_name = "COMMAND")]
