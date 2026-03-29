@@ -14,7 +14,7 @@ pub fn read_items(delimiter: u8) -> io::Result<Vec<Vec<u8>>> {
     let items: Vec<Vec<u8>> = buf
         .split(|&b| b == delimiter)
         .filter(|s| !s.is_empty())
-        .map(|s| s.to_vec())
+        .map(<[u8]>::to_vec)
         .collect();
 
     Ok(items)

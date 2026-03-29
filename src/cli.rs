@@ -1,6 +1,7 @@
 use clap::Parser;
 
 #[derive(Parser, Debug)]
+#[allow(clippy::struct_excessive_bools)] // CLI flag structs legitimately have many bools
 #[command(
     name = "xa",
     version,

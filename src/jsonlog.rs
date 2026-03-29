@@ -1,14 +1,15 @@
+use std::fmt::Write as _;
 use std::time::Duration;
 
 /// Emit one JSON log line to stderr for a completed command.
 ///
 /// Format:
-/// {"item":"...","exit_code":0,"duration_ms":142,"stdout":"...","stderr":"..."}
+/// `{"item":"...","exit_code":0,"duration_ms":142,"stdout":"...","stderr":"..."}`
 ///
-/// stdout/stderr are only included when captured (i.e. --keep-order or --tag is active).
+/// `stdout`/`stderr` are only populated when capture is active (i.e. `--keep-order` or `--json-log`).
 pub fn emit(item: &[u8], success: bool, duration: Duration, stdout: &[u8], stderr: &[u8]) {
     let item_s = escape_json(String::from_utf8_lossy(item).as_ref());
-    let exit_code: i32 = if success { 0 } else { 1 };
+    let exit_code = i32::from(!success);
     let duration_ms = duration.as_millis();
     let stdout_s = escape_json(&String::from_utf8_lossy(stdout));
     let stderr_s = escape_json(&String::from_utf8_lossy(stderr));
@@ -27,7 +28,7 @@ fn escape_json(s: &str) -> String {
             '\r' => out.push_str("\\r"),
             '\t' => out.push_str("\\t"),
             c if (c as u32) < 0x20 => {
-                out.push_str(&format!("\\u{:04x}", c as u32));
+                let _ = write!(out, "\\u{:04x}", c as u32);
             }
             c => out.push(c),
         }

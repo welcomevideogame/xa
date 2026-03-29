@@ -19,11 +19,11 @@ fn main() {
     let cli = Cli::parse();
 
     // -- Validate flag combinations --
-    if let Some(c) = cli.delimiter {
-        if !c.is_ascii() {
-            eprintln!("xa: delimiter must be a single ASCII byte, got '{c}'");
-            std::process::exit(2);
-        }
+    if let Some(c) = cli.delimiter
+        && !c.is_ascii()
+    {
+        eprintln!("xa: delimiter must be a single ASCII byte, got '{c}'");
+        std::process::exit(2);
     }
     if cli.confirm && cli.jobs != 1 {
         eprintln!("xa: --confirm requires -j1 (sequential mode)");
@@ -37,17 +37,19 @@ fn main() {
         eprintln!("xa: --tag and --keep-order cannot be used together");
         std::process::exit(2);
     }
-    if let Some(r) = cli.rate {
-        if r <= 0.0 {
-            eprintln!("xa: --rate must be a positive number");
-            std::process::exit(2);
-        }
+    if let Some(r) = cli.rate
+        && r <= 0.0
+    {
+        eprintln!("xa: --rate must be a positive number");
+        std::process::exit(2);
     }
 
     let delim = cli.delimiter_byte();
 
     let num_workers = if cli.jobs == 0 {
-        std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1)
+        std::thread::available_parallelism()
+            .map(std::num::NonZero::get)
+            .unwrap_or(1)
     } else {
         cli.jobs
     };
@@ -76,7 +78,7 @@ fn main() {
             let index = i + 1;
             let slot = if num_workers > 0 { i % num_workers } else { 0 };
             let argv = placeholder::expand(&command, item, index, slot);
-            let parts: Vec<String> = argv.iter().map(|a| shell_quote(a)).collect();
+            let parts: Vec<String> = argv.iter().map(shell_quote).collect();
             println!("{}", parts.join(" "));
         }
         std::process::exit(0);
@@ -93,9 +95,9 @@ fn main() {
     let prog = cli.progress.then(|| progress::Progress::new(items.len(), num_workers));
 
     let failures: Vec<Vec<u8>> = if num_workers <= 1 {
-        run_sequential(&items, &command, &cli, &interrupted, prog.clone())
+        run_sequential(&items, &command, &cli, &interrupted, prog.as_ref())
     } else {
-        scheduler::run_parallel(scheduler::ParallelOpts {
+        scheduler::run_parallel(&scheduler::ParallelOpts {
             items: &items,
             command: &command,
             num_workers,
@@ -118,7 +120,7 @@ fn main() {
     }
 
     print_failure_summary(&failures);
-    std::process::exit(if failures.is_empty() { 0 } else { 1 });
+    std::process::exit(i32::from(!failures.is_empty()));
 }
 
 fn run_sequential(
@@ -126,7 +128,7 @@ fn run_sequential(
     command: &[String],
     cli: &Cli,
     interrupted: &Arc<AtomicBool>,
-    prog: Option<progress::Progress>,
+    prog: Option<&progress::Progress>,
 ) -> Vec<Vec<u8>> {
     let mut failures = Vec::new();
     let mut confirm_all = false;
@@ -145,7 +147,7 @@ fn run_sequential(
         let argv = placeholder::expand(command, item, index, 0);
 
         if cli.verbose {
-            let parts: Vec<String> = argv.iter().map(|a| shell_quote(a)).collect();
+            let parts: Vec<String> = argv.iter().map(shell_quote).collect();
             eprintln!("+ {}", parts.join(" "));
         }
 
@@ -179,12 +181,12 @@ fn run_sequential(
             }
         }
 
-        if let Some(ref p) = prog {
+        if let Some(p) = prog {
             p.finish_job(result.success);
         }
 
         if !result.success {
-            failures.push(item.to_vec());
+            failures.push(item.clone());
         }
     }
 

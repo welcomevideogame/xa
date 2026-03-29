@@ -37,7 +37,7 @@ pub struct ParallelOpts<'a> {
 
 /// Run `items` using a pool of `num_workers` threads.
 /// Returns a list of items (raw bytes) whose commands failed.
-pub fn run_parallel(opts: ParallelOpts) -> Vec<Vec<u8>> {
+pub fn run_parallel(opts: &ParallelOpts) -> Vec<Vec<u8>> {
     let capture = opts.keep_order || opts.json_log;
     let halt_flag = Arc::new(AtomicBool::new(false));
 
