@@ -7,10 +7,10 @@ A modern, safe replacement for `xargs`.
 ## Installation
 
 ```sh
-cargo install xa   # once published
+cargo install xa-cli
 ```
 
-Or download a pre-built binary from the [releases page](https://github.com/welcomevideogame/xa/releases).
+The binary installs as `xa`. Or download a pre-built binary from the [releases page](https://github.com/welcomevideogame/xa/releases).
 
 Shell completions (bash, zsh, fish) and a man page are included in each release.
 
