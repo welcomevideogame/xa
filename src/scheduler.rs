@@ -9,8 +9,8 @@ use crate::placeholder;
 use crate::progress::Progress;
 
 pub struct Job {
-    pub index: usize,   // 1-based
-    pub item: Vec<u8>,  // raw item bytes, for failure reporting
+    pub index: usize,  // 1-based
+    pub item: Vec<u8>, // raw item bytes, for failure reporting
     pub argv: Vec<OsString>,
 }
 
@@ -70,14 +70,16 @@ pub fn run_parallel(opts: &ParallelOpts) -> Vec<Vec<u8>> {
                         if !outcome.success {
                             halt_flag.store(true, Ordering::Relaxed);
                         }
-                        result_tx.send(JobOutcome {
-                            index: job.index,
-                            item: job.item,
-                            success: outcome.success,
-                            stdout: outcome.stdout,
-                            stderr: outcome.stderr,
-                            duration: outcome.duration,
-                        }).ok();
+                        result_tx
+                            .send(JobOutcome {
+                                index: job.index,
+                                item: job.item,
+                                success: outcome.success,
+                                stdout: outcome.stdout,
+                                stderr: outcome.stderr,
+                                duration: outcome.duration,
+                            })
+                            .ok();
                     }
                     Err(_) => break, // channel closed
                 }
@@ -103,7 +105,12 @@ pub fn run_parallel(opts: &ParallelOpts) -> Vec<Vec<u8>> {
         let index = i + 1;
         let slot = i % opts.num_workers;
         let argv = placeholder::expand(opts.command, item, index, slot);
-        tx.send(Job { index, item: item.clone(), argv }).ok();
+        tx.send(Job {
+            index,
+            item: item.clone(),
+            argv,
+        })
+        .ok();
     }
     drop(tx);
 
@@ -122,7 +129,13 @@ fn collect_unordered(
     let mut failures = Vec::new();
     for outcome in result_rx {
         if json_log {
-            crate::jsonlog::emit(&outcome.item, outcome.success, outcome.duration, &outcome.stdout, &outcome.stderr);
+            crate::jsonlog::emit(
+                &outcome.item,
+                outcome.success,
+                outcome.duration,
+                &outcome.stdout,
+                &outcome.stderr,
+            );
         }
         if !outcome.success {
             failures.push(outcome.item);

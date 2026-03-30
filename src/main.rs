@@ -8,8 +8,8 @@ mod progress;
 mod rate;
 mod scheduler;
 
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use clap::Parser;
 use cli::Cli;
@@ -92,7 +92,9 @@ fn main() {
             .expect("xa: failed to install SIGINT handler");
     }
 
-    let prog = cli.progress.then(|| progress::Progress::new(items.len(), num_workers));
+    let prog = cli
+        .progress
+        .then(|| progress::Progress::new(items.len(), num_workers));
 
     let failures: Vec<Vec<u8>> = if num_workers <= 1 {
         run_sequential(&items, &command, &cli, &interrupted, prog.as_ref())
@@ -155,7 +157,9 @@ fn run_sequential(
             match confirm::prompt(&argv) {
                 confirm::Answer::Yes => {}
                 confirm::Answer::No => continue,
-                confirm::Answer::All => { confirm_all = true; }
+                confirm::Answer::All => {
+                    confirm_all = true;
+                }
                 confirm::Answer::Quit => {
                     interrupted.store(true, Ordering::Relaxed);
                     break;
@@ -170,13 +174,21 @@ fn run_sequential(
         let result = run_with_retry(&argv, capture, cli.retry);
 
         if cli.json_log {
-            jsonlog::emit(item, result.success, result.duration, &result.stdout, &result.stderr);
+            jsonlog::emit(
+                item,
+                result.success,
+                result.duration,
+                &result.stdout,
+                &result.stderr,
+            );
         }
 
         if cli.tag && !result.stdout.is_empty() {
             let prefix = format!("{}\t", String::from_utf8_lossy(item));
             for line in result.stdout.split(|&b| b == b'\n') {
-                if line.is_empty() { continue; }
+                if line.is_empty() {
+                    continue;
+                }
                 println!("{prefix}{}", String::from_utf8_lossy(line));
             }
         }
@@ -205,5 +217,9 @@ fn print_failure_summary(failures: &[Vec<u8>]) {
 
 fn shell_quote(a: &std::ffi::OsString) -> String {
     let s = a.to_string_lossy();
-    if s.contains(' ') { format!("'{s}'") } else { s.into_owned() }
+    if s.contains(' ') {
+        format!("'{s}'")
+    } else {
+        s.into_owned()
+    }
 }

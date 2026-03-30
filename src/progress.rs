@@ -1,6 +1,6 @@
 use std::io::IsTerminal;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use indicatif::{ProgressBar, ProgressDrawTarget, ProgressStyle};
 
@@ -23,15 +23,17 @@ impl Progress {
 
         let bar = ProgressBar::with_draw_target(Some(total as u64), target);
         bar.set_style(
-            ProgressStyle::with_template(
-                "{bar:40.green/white.dim}  {pos}/{len}  {msg}  ETA {eta}",
-            )
-            .unwrap()
-            .progress_chars("█░"),
+            ProgressStyle::with_template("{bar:40.green/white.dim}  {pos}/{len}  {msg}  ETA {eta}")
+                .unwrap()
+                .progress_chars("█░"),
         );
 
         let failures = Arc::new(AtomicUsize::new(0));
-        let p = Self { bar, failures, num_workers };
+        let p = Self {
+            bar,
+            failures,
+            num_workers,
+        };
         p.refresh_message();
         p
     }
