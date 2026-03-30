@@ -17,31 +17,45 @@ fn bytes_to_osstring(bytes: &[u8]) -> OsString {
     }
 }
 
-/// Expand all placeholder tokens in `argv` using `item` (raw bytes).
+/// Expand all placeholder tokens in `argv` for a batch of `items`.
 ///
-/// Placeholders:
-///   {}      — the item as-is
-///   {/}     — basename only
-///   {.}     — full path with extension stripped
-///   {/.}    — basename with extension stripped
-///   {#}     — 1-based item index
-///   {slot}  — 0-based worker slot number
-///
-/// If none of the argv entries contain a placeholder, the item is appended
-/// as a trailing argument (xargs default behavior).
-pub fn expand(argv: &[String], item: &[u8], index: usize, slot: usize) -> Vec<OsString> {
-    let has_placeholder = argv.iter().any(|a| contains_placeholder(a));
-
-    let mut result: Vec<OsString> = argv
-        .iter()
-        .map(|arg| expand_arg(arg, item, index, slot))
-        .collect();
-
-    if !has_placeholder {
-        result.push(bytes_to_osstring(item));
+/// The command name (argv[0]) is expanded with the first item.
+/// If placeholders are present, argv[1..] is expanded once per item and
+/// the results are concatenated — giving one command invocation covering
+/// the whole batch.
+/// If no placeholders are present, all items are appended as trailing args.
+pub fn expand_batch(
+    argv: &[String],
+    items: &[Vec<u8>],
+    batch_index: usize,
+    slot: usize,
+) -> Vec<OsString> {
+    if items.is_empty() {
+        return argv.iter().map(OsString::from).collect();
     }
 
-    result
+    let has_placeholder = argv.iter().any(|a| contains_placeholder(a));
+
+    if has_placeholder {
+        // Expand full argv for the first item (includes the command name).
+        let mut result: Vec<OsString> = argv
+            .iter()
+            .map(|arg| expand_arg(arg, &items[0], batch_index, slot))
+            .collect();
+        // For remaining items, expand argv[1..] and append.
+        for item in &items[1..] {
+            for arg in argv.get(1..).unwrap_or_default() {
+                result.push(expand_arg(arg, item, batch_index, slot));
+            }
+        }
+        result
+    } else {
+        let mut result: Vec<OsString> = argv.iter().map(OsString::from).collect();
+        for item in items {
+            result.push(bytes_to_osstring(item));
+        }
+        result
+    }
 }
 
 fn contains_placeholder(s: &str) -> bool {
@@ -49,6 +63,7 @@ fn contains_placeholder(s: &str) -> bool {
         || s.contains("{/}")
         || s.contains("{.}")
         || s.contains("{/.}")
+        || s.contains("{ext}")
         || s.contains("{#}")
         || s.contains("{slot}")
 }
@@ -74,6 +89,10 @@ fn expand_arg(arg: &str, item: &[u8], index: usize, slot: usize) -> OsString {
     if s.contains("{.}") {
         let replacement = no_ext(item);
         s = replace_bytes_placeholder(&s, "{.}", &replacement);
+    }
+    if s.contains("{ext}") {
+        let replacement = ext(item);
+        s = replace_bytes_placeholder(&s, "{ext}", &replacement);
     }
     if s.contains("{}") {
         let replacement = item.to_vec();
@@ -133,6 +152,17 @@ fn basename_no_ext(item: &[u8]) -> Vec<u8> {
     strip_ext(&base).unwrap_or(&base).to_vec()
 }
 
+/// Returns the extension of the item (e.g. `photo.png` → `png`).
+/// Returns an empty vec if the basename has no strippable extension.
+fn ext(item: &[u8]) -> Vec<u8> {
+    let base = basename(item);
+    let start = usize::from(base.starts_with(b"."));
+    match base[start..].iter().rposition(|&b| b == b'.') {
+        Some(rel) => base[start + rel + 1..].to_vec(),
+        None => Vec::new(),
+    }
+}
+
 /// Strips the extension from a basename byte slice.
 /// Returns `None` if there is no strippable extension.
 fn strip_ext(base: &[u8]) -> Option<&[u8]> {
@@ -154,6 +184,11 @@ mod tests {
 
     fn s(bytes: &[u8]) -> String {
         String::from_utf8(bytes.to_vec()).unwrap()
+    }
+
+    // Single-item convenience for the unit tests below.
+    fn expand(argv: &[String], item: &[u8], index: usize, slot: usize) -> Vec<OsString> {
+        expand_batch(argv, &[item.to_vec()], index, slot)
     }
 
     #[test]

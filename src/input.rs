@@ -19,3 +19,51 @@ pub fn read_items(delimiter: u8) -> io::Result<Vec<Vec<u8>>> {
 
     Ok(items)
 }
+
+/// Reads all of stdin and splits it on whitespace, respecting `'` and `"` quoting.
+/// This mirrors legacy xargs behaviour.
+pub fn read_items_whitespace() -> io::Result<Vec<Vec<u8>>> {
+    let mut buf = Vec::new();
+    io::stdin().lock().read_to_end(&mut buf)?;
+    Ok(split_whitespace_quoted(&buf))
+}
+
+fn split_whitespace_quoted(buf: &[u8]) -> Vec<Vec<u8>> {
+    let mut items: Vec<Vec<u8>> = Vec::new();
+    let mut current: Vec<u8> = Vec::new();
+    let mut in_single = false;
+    let mut in_double = false;
+
+    for &b in buf {
+        if in_single {
+            if b == b'\'' {
+                in_single = false;
+            } else {
+                current.push(b);
+            }
+        } else if in_double {
+            if b == b'"' {
+                in_double = false;
+            } else {
+                current.push(b);
+            }
+        } else if b == b'\'' {
+            in_single = true;
+        } else if b == b'"' {
+            in_double = true;
+        } else if b.is_ascii_whitespace() {
+            if !current.is_empty() {
+                items.push(current.clone());
+                current.clear();
+            }
+        } else {
+            current.push(b);
+        }
+    }
+
+    if !current.is_empty() {
+        items.push(current);
+    }
+
+    items
+}

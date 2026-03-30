@@ -12,7 +12,8 @@ fn xa(args: &[&str], stdin: &[u8]) -> Output {
         .expect("failed to spawn xa");
 
     use std::io::Write;
-    child.stdin.take().unwrap().write_all(stdin).unwrap();
+    // Ignore broken-pipe: the process may exit before reading all stdin (e.g. validation errors).
+    let _ = child.stdin.take().unwrap().write_all(stdin);
     child.wait_with_output().unwrap()
 }
 
@@ -311,4 +312,94 @@ fn retry_succeeds_eventually() {
     );
     assert!(out.status.success(), "expected success after retries");
     let _ = std::fs::remove_file(&tmp);
+}
+
+// ---------------------------------------------------------------------------
+// v0.5.0 — batch, shell, split-whitespace, {ext}
+// ---------------------------------------------------------------------------
+
+#[test]
+fn ext_placeholder() {
+    let out = xa(
+        &["--", "echo", "{ext}"],
+        &null_items(&["/home/user/photo.png"]),
+    );
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "png\n");
+}
+
+#[test]
+fn ext_placeholder_no_ext() {
+    let out = xa(&["--", "echo", "{ext}"], &null_items(&["Makefile"]));
+    // No extension → empty string → echo prints an empty line
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "\n");
+}
+
+#[test]
+fn batch_no_placeholder_appends_all() {
+    // -n3 with no placeholder: all three items appended to one command
+    let out = xa(&["-n3", "--", "echo"], &null_items(&["a", "b", "c"]));
+    assert!(out.status.success());
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "a b c\n");
+}
+
+#[test]
+fn batch_with_placeholder_repeats_args() {
+    // -n2: items are paired up and expanded as repeated args
+    let out = xa(
+        &["-n2", "--", "echo", "{}"],
+        &null_items(&["a", "b", "c", "d"]),
+    );
+    assert!(out.status.success());
+    // Two invocations: "echo a b" and "echo c d"
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "a b\nc d\n");
+}
+
+#[test]
+fn batch_zero_means_all() {
+    // -n0: all items in one invocation
+    let out = xa(&["-n0", "--", "echo"], &null_items(&["x", "y", "z"]));
+    assert!(out.status.success());
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "x y z\n");
+}
+
+#[test]
+fn batch_index_placeholder() {
+    // With -n2, {#} should give the batch number (1, 2)
+    let out = xa(
+        &["-n2", "--", "echo", "{#}"],
+        &null_items(&["a", "b", "c", "d"]),
+    );
+    assert!(out.status.success());
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "1 1\n2 2\n");
+}
+
+#[test]
+fn shell_flag_enables_metacharacters() {
+    let out = xa(
+        &["--shell", "--", "echo {} | tr a-z A-Z"],
+        &null_items(&["hello"]),
+    );
+    assert!(out.status.success());
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "HELLO\n");
+}
+
+#[test]
+fn split_whitespace_basic() {
+    let out = xa(&["-s", "--", "echo", "{}"], b"foo bar baz");
+    assert!(out.status.success());
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "foo\nbar\nbaz\n");
+}
+
+#[test]
+fn split_whitespace_single_quotes() {
+    let out = xa(&["-s", "--", "echo", "{}"], b"'hello world' bye");
+    assert!(out.status.success());
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "hello world\nbye\n");
+}
+
+#[test]
+fn split_whitespace_double_quotes() {
+    let out = xa(&["-s", "--", "echo", "{}"], b"\"hello world\" bye");
+    assert!(out.status.success());
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "hello world\nbye\n");
 }
