@@ -1,5 +1,21 @@
 use std::ffi::OsString;
+#[cfg(unix)]
 use std::os::unix::ffi::OsStringExt;
+
+/// Convert raw bytes to an `OsString`.
+///
+/// On Unix, the bytes are used directly (no UTF-8 requirement).
+/// On other platforms, bytes are interpreted as UTF-8 with lossy conversion.
+fn bytes_to_osstring(bytes: &[u8]) -> OsString {
+    #[cfg(unix)]
+    {
+        OsString::from_vec(bytes.to_vec())
+    }
+    #[cfg(not(unix))]
+    {
+        OsString::from(String::from_utf8_lossy(bytes).into_owned())
+    }
+}
 
 /// Expand all placeholder tokens in `argv` using `item` (raw bytes).
 ///
@@ -22,7 +38,7 @@ pub fn expand(argv: &[String], item: &[u8], index: usize, slot: usize) -> Vec<Os
         .collect();
 
     if !has_placeholder {
-        result.push(OsString::from_vec(item.to_vec()));
+        result.push(bytes_to_osstring(item));
     }
 
     result
@@ -172,7 +188,7 @@ mod tests {
             vec![
                 OsString::from("rm"),
                 OsString::from("-f"),
-                OsString::from_vec(b"/tmp/file.txt".to_vec()),
+                OsString::from("/tmp/file.txt"),
             ]
         );
     }
