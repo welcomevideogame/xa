@@ -84,3 +84,30 @@ jobs:
         with:
           files: ${{ env.ASSET }}
           fail_on_unmatched_files: true
+
+  extras:
+    name: Completions & Man page
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Generate completions and man page
+        run: cargo build
+
+      - name: Package extras
+        run: |
+          TAG=${GITHUB_REF_NAME}
+          tar -czf "xa-${TAG}-completions.tar.gz" completions/
+          tar -czf "xa-${TAG}-man.tar.gz" man/
+
+      - name: Upload to release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            xa-*-completions.tar.gz
+            xa-*-man.tar.gz
+          fail_on_unmatched_files: true

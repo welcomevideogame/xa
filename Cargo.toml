@@ -1,13 +1,30 @@
 [package]
 name = "xa"
-version = "0.5.0"
+version = "1.0.0"
 edition = "2024"
+description = "A modern, safe replacement for xargs"
+license = "MIT"
+repository = "https://github.com/welcomevideogame/xa"
+keywords = ["xargs", "parallel", "cli", "pipeline"]
+categories = ["command-line-utilities"]
 
 [[bin]]
 name = "xa"
 path = "src/main.rs"
 
+[[bench]]
+name = "bench"
+harness = false
+
 [dependencies]
 clap = { version = "4", features = ["derive"] }
 ctrlc = "3"
 indicatif = "0.17"
+
+[dev-dependencies]
+criterion = { version = "0.5", features = ["html_reports"] }
+
+[build-dependencies]
+clap = { version = "4", features = ["derive"] }
+clap_complete = "4"
+clap_mangen = "0.2"
