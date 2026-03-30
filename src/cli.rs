@@ -7,22 +7,22 @@ use clap::Parser;
     version,
     about = "A modern, safe replacement for xargs",
     after_help = "COMMAND is executed once per input item by default.\n\
-                  Placeholders: {} {.} {/} {/.} {#} {slot}\n\
+                  Placeholders: {} {.} {/} {/.} {ext} {#} {slot}\n\
                   If no placeholder is present, the item is appended as a trailing argument.\n\
                   If no COMMAND is given, defaults to: echo {}"
 )]
 pub struct Cli {
     // -- Input mode --
     /// Null-delimited input (default; this flag is a no-op provided for clarity)
-    #[arg(short = '0', long = "null", overrides_with_all = ["line", "delimiter"])]
+    #[arg(short = '0', long = "null", overrides_with_all = ["line", "delimiter", "split_whitespace"])]
     pub null: bool,
 
     /// Newline-delimited input
-    #[arg(short = 'l', long = "line", overrides_with_all = ["null", "delimiter"])]
+    #[arg(short = 'l', long = "line", overrides_with_all = ["null", "delimiter", "split_whitespace"])]
     pub line: bool,
 
     /// Delimiter character (single byte)
-    #[arg(short = 'd', long = "delimiter", value_name = "CHAR", overrides_with_all = ["null", "line"])]
+    #[arg(short = 'd', long = "delimiter", value_name = "CHAR", overrides_with_all = ["null", "line", "split_whitespace"])]
     pub delimiter: Option<char>,
 
     // -- Parallelism --
@@ -34,7 +34,21 @@ pub struct Cli {
     #[arg(short = 'k', long = "keep-order")]
     pub keep_order: bool,
 
+    // -- Batching --
+    /// Pass N items per command invocation (0 = all items at once)
+    #[arg(short = 'n', long = "batch", value_name = "N", default_value = "1")]
+    pub batch: usize,
+
+    // -- Input mode (continued) --
+    /// Split input on whitespace with shell quoting (legacy xargs mode)
+    #[arg(short = 's', long = "split-whitespace", overrides_with_all = ["null", "line", "delimiter"])]
+    pub split_whitespace: bool,
+
     // -- Execution --
+    /// Wrap command in sh -c '...'
+    #[arg(short = 'S', long = "shell")]
+    pub shell: bool,
+
     /// Print commands without executing them
     #[arg(long = "dry-run")]
     pub dry_run: bool,
