@@ -12,10 +12,11 @@ use clap_mangen::Man;
 mod cli;
 
 fn main() -> Result<(), Error> {
-    let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
+    // OUT_DIR is the only directory build scripts are allowed to write to.
+    let out_dir = PathBuf::from(std::env::var("OUT_DIR").unwrap());
 
     // Shell completions
-    let completions_dir = manifest.join("completions");
+    let completions_dir = out_dir.join("completions");
     std::fs::create_dir_all(&completions_dir)?;
     let mut cmd = cli::Cli::command();
     for shell in [Shell::Bash, Shell::Zsh, Shell::Fish] {
@@ -23,7 +24,7 @@ fn main() -> Result<(), Error> {
     }
 
     // Man page
-    let man_dir = manifest.join("man");
+    let man_dir = out_dir.join("man");
     std::fs::create_dir_all(&man_dir)?;
     let cmd = cli::Cli::command();
     let man = Man::new(cmd);
