@@ -15,7 +15,11 @@ pub fn prompt(argv: &[OsString]) -> Answer {
         .iter()
         .map(|a| {
             let s = a.to_string_lossy();
-            if s.contains(' ') { format!("'{s}'") } else { s.into_owned() }
+            if s.contains(' ') {
+                format!("'{s}'")
+            } else {
+                s.into_owned()
+            }
         })
         .collect();
 

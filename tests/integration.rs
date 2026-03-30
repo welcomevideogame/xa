@@ -17,7 +17,10 @@ fn xa(args: &[&str], stdin: &[u8]) -> Output {
 }
 
 fn null_items(items: &[&str]) -> Vec<u8> {
-    items.iter().flat_map(|s| s.bytes().chain(std::iter::once(0u8))).collect()
+    items
+        .iter()
+        .flat_map(|s| s.bytes().chain(std::iter::once(0u8)))
+        .collect()
 }
 
 fn line_items(items: &[&str]) -> Vec<u8> {
@@ -72,25 +75,37 @@ fn no_placeholder_appends_item() {
 
 #[test]
 fn placeholder_slash() {
-    let out = xa(&["--", "echo", "{/}"], &null_items(&["/home/user/photo.png"]));
+    let out = xa(
+        &["--", "echo", "{/}"],
+        &null_items(&["/home/user/photo.png"]),
+    );
     assert_eq!(String::from_utf8_lossy(&out.stdout), "photo.png\n");
 }
 
 #[test]
 fn placeholder_dot() {
-    let out = xa(&["--", "echo", "{.}"], &null_items(&["/home/user/photo.png"]));
+    let out = xa(
+        &["--", "echo", "{.}"],
+        &null_items(&["/home/user/photo.png"]),
+    );
     assert_eq!(String::from_utf8_lossy(&out.stdout), "/home/user/photo\n");
 }
 
 #[test]
 fn placeholder_slashdot() {
-    let out = xa(&["--", "echo", "{/.}"], &null_items(&["/home/user/photo.png"]));
+    let out = xa(
+        &["--", "echo", "{/.}"],
+        &null_items(&["/home/user/photo.png"]),
+    );
     assert_eq!(String::from_utf8_lossy(&out.stdout), "photo\n");
 }
 
 #[test]
 fn dry_run_prints_no_execute() {
-    let out = xa(&["--dry-run", "--", "rm", "{}"], &null_items(&["a.txt", "b.txt"]));
+    let out = xa(
+        &["--dry-run", "--", "rm", "{}"],
+        &null_items(&["a.txt", "b.txt"]),
+    );
     assert!(out.status.success());
     assert_eq!(String::from_utf8_lossy(&out.stdout), "rm a.txt\nrm b.txt\n");
     // Nothing was deleted — stdout has the commands, stderr is empty.
@@ -105,7 +120,10 @@ fn failed_command_exits_one() {
 
 #[test]
 fn xa_error_exits_two() {
-    let out = xa(&["--retry", "1", "-j2", "--", "echo", "{}"], &null_items(&["x"]));
+    let out = xa(
+        &["--retry", "1", "-j2", "--", "echo", "{}"],
+        &null_items(&["x"]),
+    );
     assert_eq!(out.status.code(), Some(2));
 }
 
@@ -115,7 +133,10 @@ fn xa_error_exits_two() {
 
 #[test]
 fn parallel_produces_all_output() {
-    let out = xa(&["-j4", "--", "echo", "{}"], &null_items(&["a", "b", "c", "d", "e"]));
+    let out = xa(
+        &["-j4", "--", "echo", "{}"],
+        &null_items(&["a", "b", "c", "d", "e"]),
+    );
     assert!(out.status.success());
     let mut lines: Vec<&str> = std::str::from_utf8(&out.stdout).unwrap().lines().collect();
     lines.sort_unstable();
@@ -124,7 +145,10 @@ fn parallel_produces_all_output() {
 
 #[test]
 fn keep_order_preserves_input_order() {
-    let out = xa(&["-j4", "-k", "--", "echo", "{}"], &null_items(&["1", "2", "3", "4", "5"]));
+    let out = xa(
+        &["-j4", "-k", "--", "echo", "{}"],
+        &null_items(&["1", "2", "3", "4", "5"]),
+    );
     assert!(out.status.success());
     assert_eq!(String::from_utf8_lossy(&out.stdout), "1\n2\n3\n4\n5\n");
 }
@@ -143,26 +167,53 @@ fn index_placeholder() {
 fn verbose_prints_to_stderr() {
     let out = xa(&["--verbose", "--", "echo", "{}"], &null_items(&["x"]));
     let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(stderr.contains("+ echo x"), "expected '+ echo x' in stderr, got: {stderr}");
+    assert!(
+        stderr.contains("+ echo x"),
+        "expected '+ echo x' in stderr, got: {stderr}"
+    );
 }
 
 #[test]
 fn tag_prefixes_output_lines() {
-    let out = xa(&["--tag", "--", "echo", "hello"], &null_items(&["foo", "bar"]));
+    let out = xa(
+        &["--tag", "--", "echo", "hello"],
+        &null_items(&["foo", "bar"]),
+    );
     assert!(out.status.success());
     let stdout = String::from_utf8_lossy(&out.stdout);
-    assert!(stdout.contains("foo\thello"), "missing foo prefix: {stdout}");
-    assert!(stdout.contains("bar\thello"), "missing bar prefix: {stdout}");
+    assert!(
+        stdout.contains("foo\thello"),
+        "missing foo prefix: {stdout}"
+    );
+    assert!(
+        stdout.contains("bar\thello"),
+        "missing bar prefix: {stdout}"
+    );
 }
 
 #[test]
 fn failure_summary_on_stderr() {
-    let out = xa(&["--", "bash", "-c", r#"[[ "$1" != "bad" ]] || exit 1"#, "--", "{}"],
-        &null_items(&["good", "bad", "good2"]));
+    let out = xa(
+        &[
+            "--",
+            "bash",
+            "-c",
+            r#"[[ "$1" != "bad" ]] || exit 1"#,
+            "--",
+            "{}",
+        ],
+        &null_items(&["good", "bad", "good2"]),
+    );
     assert_eq!(out.status.code(), Some(1));
     let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(stderr.contains("1 command(s) failed"), "expected failure summary: {stderr}");
-    assert!(stderr.contains("bad"), "expected 'bad' in summary: {stderr}");
+    assert!(
+        stderr.contains("1 command(s) failed"),
+        "expected failure summary: {stderr}"
+    );
+    assert!(
+        stderr.contains("bad"),
+        "expected 'bad' in summary: {stderr}"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -174,43 +225,72 @@ fn halt_on_error_stops_early() {
     // 5 items, second one fails — only 2 should have run (good, bad).
     // We verify by checking that "good2", "good3", "good4" do NOT appear in stdout.
     let out = xa(
-        &["--halt-on-error", "--", "bash", "-c", r#"[[ "$1" == "bad" ]] && exit 1; echo "$1""#, "--", "{}"],
+        &[
+            "--halt-on-error",
+            "--",
+            "bash",
+            "-c",
+            r#"[[ "$1" == "bad" ]] && exit 1; echo "$1""#,
+            "--",
+            "{}",
+        ],
         &null_items(&["good", "bad", "good2", "good3", "good4"]),
     );
     assert_eq!(out.status.code(), Some(1));
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(stdout.contains("good\n"), "first item should have run");
-    assert!(!stdout.contains("good2"), "good2 should not have run after halt");
+    assert!(
+        !stdout.contains("good2"),
+        "good2 should not have run after halt"
+    );
 }
 
 #[test]
 fn json_log_emits_to_stderr() {
     let out = xa(&["--json-log", "--", "echo", "{}"], &null_items(&["item1"]));
     let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(stderr.contains("\"item\":\"item1\""), "missing item field: {stderr}");
-    assert!(stderr.contains("\"exit_code\":0"), "missing exit_code: {stderr}");
-    assert!(stderr.contains("\"duration_ms\":"), "missing duration_ms: {stderr}");
+    assert!(
+        stderr.contains("\"item\":\"item1\""),
+        "missing item field: {stderr}"
+    );
+    assert!(
+        stderr.contains("\"exit_code\":0"),
+        "missing exit_code: {stderr}"
+    );
+    assert!(
+        stderr.contains("\"duration_ms\":"),
+        "missing duration_ms: {stderr}"
+    );
 }
 
 #[test]
 fn json_log_failure_exit_code() {
     let out = xa(&["--json-log", "--", "false"], &null_items(&["x"]));
     let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(stderr.contains("\"exit_code\":1"), "expected exit_code 1: {stderr}");
+    assert!(
+        stderr.contains("\"exit_code\":1"),
+        "expected exit_code 1: {stderr}"
+    );
     assert_eq!(out.status.code(), Some(1));
 }
 
 #[test]
 fn rate_flag_accepted() {
     // Just verify xa accepts --rate and runs correctly (timing is too flaky for CI).
-    let out = xa(&["--rate", "100", "--", "echo", "{}"], &null_items(&["a", "b"]));
+    let out = xa(
+        &["--rate", "100", "--", "echo", "{}"],
+        &null_items(&["a", "b"]),
+    );
     assert!(out.status.success());
     assert_eq!(String::from_utf8_lossy(&out.stdout), "a\nb\n");
 }
 
 #[test]
 fn retry_requires_sequential() {
-    let out = xa(&["--retry", "2", "-j2", "--", "echo", "{}"], &null_items(&["a"]));
+    let out = xa(
+        &["--retry", "2", "-j2", "--", "echo", "{}"],
+        &null_items(&["a"]),
+    );
     assert_eq!(out.status.code(), Some(2));
 }
 

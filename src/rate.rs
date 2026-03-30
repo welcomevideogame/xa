@@ -13,7 +13,10 @@ impl RateLimiter {
     pub fn new(rate: f64) -> Self {
         assert!(rate > 0.0, "rate must be positive");
         let interval = Duration::from_secs_f64(1.0 / rate);
-        Self { interval, next_allowed: Instant::now() }
+        Self {
+            interval,
+            next_allowed: Instant::now(),
+        }
     }
 
     /// Block until the next command is allowed to run.

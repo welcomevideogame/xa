@@ -34,15 +34,30 @@ pub fn run(argv: &[OsString], capture: bool) -> JobResult {
             },
             Err(e) => {
                 eprintln!("xa: failed to execute {}: {}", argv[0].display(), e);
-                JobResult { success: false, duration: start.elapsed(), stdout: Vec::new(), stderr: Vec::new() }
+                JobResult {
+                    success: false,
+                    duration: start.elapsed(),
+                    stdout: Vec::new(),
+                    stderr: Vec::new(),
+                }
             }
         }
     } else {
         match cmd.status() {
-            Ok(s) => JobResult { success: s.success(), duration: start.elapsed(), stdout: Vec::new(), stderr: Vec::new() },
+            Ok(s) => JobResult {
+                success: s.success(),
+                duration: start.elapsed(),
+                stdout: Vec::new(),
+                stderr: Vec::new(),
+            },
             Err(e) => {
                 eprintln!("xa: failed to execute {}: {}", argv[0].display(), e);
-                JobResult { success: false, duration: start.elapsed(), stdout: Vec::new(), stderr: Vec::new() }
+                JobResult {
+                    success: false,
+                    duration: start.elapsed(),
+                    stdout: Vec::new(),
+                    stderr: Vec::new(),
+                }
             }
         }
     }

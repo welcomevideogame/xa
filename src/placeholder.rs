@@ -29,8 +29,12 @@ pub fn expand(argv: &[String], item: &[u8], index: usize, slot: usize) -> Vec<Os
 }
 
 fn contains_placeholder(s: &str) -> bool {
-    s.contains("{}") || s.contains("{/}") || s.contains("{.}") || s.contains("{/.}")
-        || s.contains("{#}") || s.contains("{slot}")
+    s.contains("{}")
+        || s.contains("{/}")
+        || s.contains("{.}")
+        || s.contains("{/.}")
+        || s.contains("{#}")
+        || s.contains("{slot}")
 }
 
 fn expand_arg(arg: &str, item: &[u8], index: usize, slot: usize) -> OsString {
@@ -84,10 +88,7 @@ fn replace_bytes_placeholder(s: &str, token: &str, bytes: &[u8]) -> String {
 
 /// Returns the basename of a byte-path (everything after the last '/').
 fn basename(item: &[u8]) -> Vec<u8> {
-    item.rsplit(|&b| b == b'/')
-        .next()
-        .unwrap_or(item)
-        .to_vec()
+    item.rsplit(|&b| b == b'/').next().unwrap_or(item).to_vec()
 }
 
 /// Returns the item with its extension stripped.
@@ -166,44 +167,64 @@ mod tests {
     fn no_placeholder_appends() {
         let argv = vec!["rm".to_string(), "-f".to_string()];
         let result = expand(&argv, b"/tmp/file.txt", 1, 0);
-        assert_eq!(result, vec![
-            OsString::from("rm"),
-            OsString::from("-f"),
-            OsString::from_vec(b"/tmp/file.txt".to_vec()),
-        ]);
+        assert_eq!(
+            result,
+            vec![
+                OsString::from("rm"),
+                OsString::from("-f"),
+                OsString::from_vec(b"/tmp/file.txt".to_vec()),
+            ]
+        );
     }
 
     #[test]
     fn bare_placeholder() {
         let argv = vec!["echo".to_string(), "{}".to_string()];
         let result = expand(&argv, b"hello world", 1, 0);
-        assert_eq!(result, vec![OsString::from("echo"), OsString::from("hello world")]);
+        assert_eq!(
+            result,
+            vec![OsString::from("echo"), OsString::from("hello world")]
+        );
     }
 
     #[test]
     fn slash_placeholder() {
         let argv = vec!["echo".to_string(), "{/}".to_string()];
         let result = expand(&argv, b"/home/user/photo.png", 1, 0);
-        assert_eq!(result, vec![OsString::from("echo"), OsString::from("photo.png")]);
+        assert_eq!(
+            result,
+            vec![OsString::from("echo"), OsString::from("photo.png")]
+        );
     }
 
     #[test]
     fn dot_placeholder() {
-        let argv = vec!["cwebp".to_string(), "{}".to_string(), "-o".to_string(), "{.}.webp".to_string()];
+        let argv = vec![
+            "cwebp".to_string(),
+            "{}".to_string(),
+            "-o".to_string(),
+            "{.}.webp".to_string(),
+        ];
         let result = expand(&argv, b"assets/hero.png", 1, 0);
-        assert_eq!(result, vec![
-            OsString::from("cwebp"),
-            OsString::from("assets/hero.png"),
-            OsString::from("-o"),
-            OsString::from("assets/hero.webp"),
-        ]);
+        assert_eq!(
+            result,
+            vec![
+                OsString::from("cwebp"),
+                OsString::from("assets/hero.png"),
+                OsString::from("-o"),
+                OsString::from("assets/hero.webp"),
+            ]
+        );
     }
 
     #[test]
     fn slashdot_placeholder() {
         let argv = vec!["echo".to_string(), "{/.}".to_string()];
         let result = expand(&argv, b"/home/user/photo.png", 1, 0);
-        assert_eq!(result, vec![OsString::from("echo"), OsString::from("photo")]);
+        assert_eq!(
+            result,
+            vec![OsString::from("echo"), OsString::from("photo")]
+        );
     }
 
     #[test]
