@@ -28,7 +28,7 @@ pub fn read_items_whitespace() -> io::Result<Vec<Vec<u8>>> {
     Ok(split_whitespace_quoted(&buf))
 }
 
-fn split_whitespace_quoted(buf: &[u8]) -> Vec<Vec<u8>> {
+pub(crate) fn split_whitespace_quoted(buf: &[u8]) -> Vec<Vec<u8>> {
     let mut items: Vec<Vec<u8>> = Vec::new();
     let mut current: Vec<u8> = Vec::new();
     let mut in_single = false;
@@ -66,4 +66,69 @@ fn split_whitespace_quoted(buf: &[u8]) -> Vec<Vec<u8>> {
     }
 
     items
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ws(input: &[u8]) -> Vec<String> {
+        split_whitespace_quoted(input)
+            .into_iter()
+            .map(|b| String::from_utf8(b).unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn empty_input() {
+        assert_eq!(ws(b""), Vec::<String>::new());
+    }
+
+    #[test]
+    fn only_whitespace() {
+        assert_eq!(ws(b"   \t\n  "), Vec::<String>::new());
+    }
+
+    #[test]
+    fn basic_split() {
+        assert_eq!(ws(b"foo bar baz"), ["foo", "bar", "baz"]);
+    }
+
+    #[test]
+    fn single_quotes_preserve_spaces() {
+        assert_eq!(ws(b"'hello world' bye"), ["hello world", "bye"]);
+    }
+
+    #[test]
+    fn double_quotes_preserve_spaces() {
+        assert_eq!(ws(b"\"hello world\" bye"), ["hello world", "bye"]);
+    }
+
+    #[test]
+    fn adjacent_quoted_tokens_merge() {
+        // 'foo''bar' → foobar (two adjacent quoted tokens form one item)
+        assert_eq!(ws(b"'foo''bar'"), ["foobar"]);
+    }
+
+    #[test]
+    fn unclosed_single_quote_uses_rest() {
+        // Unclosed quote: rest of input is the item
+        assert_eq!(ws(b"'hello"), ["hello"]);
+    }
+
+    #[test]
+    fn unclosed_double_quote_uses_rest() {
+        assert_eq!(ws(b"\"hello"), ["hello"]);
+    }
+
+    #[test]
+    fn tabs_and_newlines_as_delimiters() {
+        assert_eq!(ws(b"a\tb\nc"), ["a", "b", "c"]);
+    }
+
+    #[test]
+    fn empty_single_quotes_are_dropped() {
+        // Empty quoted tokens produce no item — same as xargs.
+        assert_eq!(ws(b"'' b"), ["b"]);
+    }
 }
