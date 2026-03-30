@@ -2,8 +2,10 @@ mod cli;
 mod confirm;
 mod executor;
 mod input;
+mod jsonlog;
 mod placeholder;
 mod progress;
+mod rate;
 mod scheduler;
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -11,37 +13,42 @@ use std::sync::Arc;
 
 use clap::Parser;
 use cli::Cli;
-use executor::run;
+use executor::run_with_retry;
 
 fn main() {
     let cli = Cli::parse();
 
-    // Validate delimiter if provided.
-    if let Some(c) = cli.delimiter {
-        if !c.is_ascii() {
-            eprintln!("xa: delimiter must be a single ASCII byte, got '{c}'");
-            std::process::exit(2);
-        }
+    // -- Validate flag combinations --
+    if let Some(c) = cli.delimiter
+        && !c.is_ascii()
+    {
+        eprintln!("xa: delimiter must be a single ASCII byte, got '{c}'");
+        std::process::exit(2);
     }
-
-    // --confirm forces sequential execution.
     if cli.confirm && cli.jobs != 1 {
         eprintln!("xa: --confirm requires -j1 (sequential mode)");
         std::process::exit(2);
     }
-
-    // --tag and --keep-order are incompatible.
+    if cli.retry > 0 && cli.jobs != 1 {
+        eprintln!("xa: --retry requires -j1 (sequential mode)");
+        std::process::exit(2);
+    }
     if cli.tag && cli.keep_order {
         eprintln!("xa: --tag and --keep-order cannot be used together");
+        std::process::exit(2);
+    }
+    if let Some(r) = cli.rate
+        && r <= 0.0
+    {
+        eprintln!("xa: --rate must be a positive number");
         std::process::exit(2);
     }
 
     let delim = cli.delimiter_byte();
 
-    // Resolve worker count: 0 = number of available CPUs.
     let num_workers = if cli.jobs == 0 {
         std::thread::available_parallelism()
-            .map(|n| n.get())
+            .map(std::num::NonZero::get)
             .unwrap_or(1)
     } else {
         cli.jobs
@@ -55,12 +62,10 @@ fn main() {
         }
     };
 
-    // Empty input → exit 0, run nothing.
     if items.is_empty() {
         std::process::exit(0);
     }
 
-    // If no command given, default to `echo {}`.
     let command: Vec<String> = if cli.command.is_empty() {
         vec!["echo".to_string(), "{}".to_string()]
     } else {
@@ -73,13 +78,7 @@ fn main() {
             let index = i + 1;
             let slot = if num_workers > 0 { i % num_workers } else { 0 };
             let argv = placeholder::expand(&command, item, index, slot);
-            let parts: Vec<String> = argv
-                .iter()
-                .map(|a| {
-                    let s = a.to_string_lossy();
-                    if s.contains(' ') { format!("'{s}'") } else { s.into_owned() }
-                })
-                .collect();
+            let parts: Vec<String> = argv.iter().map(shell_quote).collect();
             println!("{}", parts.join(" "));
         }
         std::process::exit(0);
@@ -89,18 +88,26 @@ fn main() {
     let interrupted = Arc::new(AtomicBool::new(false));
     {
         let flag = Arc::clone(&interrupted);
-        ctrlc::set_handler(move || {
-            flag.store(true, Ordering::Relaxed);
-        })
-        .expect("xa: failed to install SIGINT handler");
+        ctrlc::set_handler(move || flag.store(true, Ordering::Relaxed))
+            .expect("xa: failed to install SIGINT handler");
     }
 
     let prog = cli.progress.then(|| progress::Progress::new(items.len(), num_workers));
 
     let failures: Vec<Vec<u8>> = if num_workers <= 1 {
-        run_sequential(&items, &command, &cli, &interrupted, prog.clone())
+        run_sequential(&items, &command, &cli, &interrupted, prog.as_ref())
     } else {
-        scheduler::run_parallel(&items, &command, num_workers, cli.keep_order, Arc::clone(&interrupted), prog.clone())
+        scheduler::run_parallel(&scheduler::ParallelOpts {
+            items: &items,
+            command: &command,
+            num_workers,
+            keep_order: cli.keep_order,
+            halt_on_error: cli.halt_on_error,
+            rate: cli.rate,
+            json_log: cli.json_log,
+            interrupted: Arc::clone(&interrupted),
+            progress: prog.clone(),
+        })
     };
 
     if let Some(p) = prog {
@@ -113,23 +120,26 @@ fn main() {
     }
 
     print_failure_summary(&failures);
-    std::process::exit(if failures.is_empty() { 0 } else { 1 });
+    std::process::exit(i32::from(!failures.is_empty()));
 }
 
-/// Run items sequentially, handling --verbose and --confirm.
-/// Returns list of failed item bytes.
 fn run_sequential(
     items: &[Vec<u8>],
     command: &[String],
     cli: &Cli,
     interrupted: &Arc<AtomicBool>,
-    prog: Option<progress::Progress>,
+    prog: Option<&progress::Progress>,
 ) -> Vec<Vec<u8>> {
     let mut failures = Vec::new();
-    let mut confirm_all = false; // set when user answered 'a'
+    let mut confirm_all = false;
+    let mut rate_limiter = cli.rate.map(rate::RateLimiter::new);
+    let capture = cli.tag || cli.json_log;
 
     for (i, item) in items.iter().enumerate() {
         if interrupted.load(Ordering::Relaxed) {
+            break;
+        }
+        if cli.halt_on_error && !failures.is_empty() {
             break;
         }
 
@@ -137,13 +147,7 @@ fn run_sequential(
         let argv = placeholder::expand(command, item, index, 0);
 
         if cli.verbose {
-            let parts: Vec<String> = argv
-                .iter()
-                .map(|a| {
-                    let s = a.to_string_lossy();
-                    if s.contains(' ') { format!("'{s}'") } else { s.into_owned() }
-                })
-                .collect();
+            let parts: Vec<String> = argv.iter().map(shell_quote).collect();
             eprintln!("+ {}", parts.join(" "));
         }
 
@@ -153,14 +157,21 @@ fn run_sequential(
                 confirm::Answer::No => continue,
                 confirm::Answer::All => { confirm_all = true; }
                 confirm::Answer::Quit => {
-                    interrupted.store(true, std::sync::atomic::Ordering::Relaxed);
+                    interrupted.store(true, Ordering::Relaxed);
                     break;
                 }
             }
         }
 
-        let capture = cli.tag;
-        let result = run(&argv, capture);
+        if let Some(ref mut rl) = rate_limiter {
+            rl.wait();
+        }
+
+        let result = run_with_retry(&argv, capture, cli.retry);
+
+        if cli.json_log {
+            jsonlog::emit(item, result.success, result.duration, &result.stdout, &result.stderr);
+        }
 
         if cli.tag && !result.stdout.is_empty() {
             let prefix = format!("{}\t", String::from_utf8_lossy(item));
@@ -170,12 +181,12 @@ fn run_sequential(
             }
         }
 
-        if let Some(ref p) = prog {
+        if let Some(p) = prog {
             p.finish_job(result.success);
         }
 
         if !result.success {
-            failures.push(item.to_vec());
+            failures.push(item.clone());
         }
     }
 
@@ -190,4 +201,9 @@ fn print_failure_summary(failures: &[Vec<u8>]) {
     for item in failures {
         eprintln!("  {}", String::from_utf8_lossy(item));
     }
+}
+
+fn shell_quote(a: &std::ffi::OsString) -> String {
+    let s = a.to_string_lossy();
+    if s.contains(' ') { format!("'{s}'") } else { s.into_owned() }
 }

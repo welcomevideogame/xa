@@ -19,31 +19,25 @@ pub fn prompt(argv: &[OsString]) -> Answer {
         })
         .collect();
 
-    loop {
-        // Write prompt to stderr so it doesn't pollute stdout.
-        eprint!("{} [y/N/a/q] ", parts.join(" "));
-        let _ = io::stderr().flush();
+    eprint!("{} [y/N/a/q] ", parts.join(" "));
+    let _ = io::stderr().flush();
 
-        // Read from /dev/tty to get user input regardless of stdin being piped.
-        let tty = match std::fs::File::open("/dev/tty") {
-            Ok(f) => f,
-            Err(_) => {
-                // No TTY available — skip this item.
-                eprintln!();
-                return Answer::No;
-            }
-        };
-        let mut line = String::new();
-        let mut reader = io::BufReader::new(tty);
-        if reader.read_line(&mut line).is_err() {
-            return Answer::No;
-        }
+    let Ok(tty) = std::fs::File::open("/dev/tty") else {
+        // No TTY available — skip this item.
+        eprintln!();
+        return Answer::No;
+    };
 
-        match line.trim().to_lowercase().as_str() {
-            "y" | "yes" => return Answer::Yes,
-            "a" | "all" => return Answer::All,
-            "q" | "quit" => return Answer::Quit,
-            _ => return Answer::No, // default is No (N)
-        }
+    let mut line = String::new();
+    let mut reader = io::BufReader::new(tty);
+    if reader.read_line(&mut line).is_err() {
+        return Answer::No;
+    }
+
+    match line.trim().to_lowercase().as_str() {
+        "y" | "yes" => Answer::Yes,
+        "a" | "all" => Answer::All,
+        "q" | "quit" => Answer::Quit,
+        _ => Answer::No,
     }
 }

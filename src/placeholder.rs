@@ -71,7 +71,7 @@ fn expand_arg(arg: &str, item: &[u8], index: usize, slot: usize) -> OsString {
 
 /// Replace all occurrences of `token` (a plain ASCII string) in `s` with `bytes`.
 /// Returns a lossy UTF-8 string — correct for ASCII paths, approximate for non-UTF-8.
-/// The caller converts to OsString afterward.
+/// The caller converts to `OsString` afterward.
 ///
 /// For paths that are valid UTF-8 this is lossless. For non-UTF-8 paths the
 /// expanded argument will contain the UTF-8 replacement character, which is a
@@ -120,7 +120,7 @@ fn basename_no_ext(item: &[u8]) -> Vec<u8> {
 /// Returns `None` if there is no strippable extension.
 fn strip_ext(base: &[u8]) -> Option<&[u8]> {
     // A leading dot (hidden file) is not treated as an extension separator.
-    let start = if base.starts_with(b".") { 1 } else { 0 };
+    let start = usize::from(base.starts_with(b"."));
     match base[start..].iter().rposition(|&b| b == b'.') {
         Some(rel) => Some(&base[..start + rel]),
         None => None,
